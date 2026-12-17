@@ -36,6 +36,12 @@ set(SOURCES
 set(DSL_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/dsl/compiled_model.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/dsl/compiled_model.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/dsl/contract.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/dsl/contract.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/dsl/contract_blob.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/dsl/contract_blob.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/dsl/contract_compiled_model.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/dsl/contract_compiled_model.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/dsl/device.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/dsl/device.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/dsl/dsl_model.cpp

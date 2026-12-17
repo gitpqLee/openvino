@@ -5,12 +5,15 @@
 #include "plugin.hpp"
 
 #include <fstream>
+#include <iterator>
 #include <numeric>
 
 #include "blob_format_importers.hpp"
 #include "compiled_model.hpp"
 #ifdef ENABLE_INTEL_NPU_DSL
 #    include "dsl/compiled_model.hpp"
+#    include "dsl/contract_blob.hpp"
+#    include "dsl/contract_compiled_model.hpp"
 #endif
 #include "intel_npu/common/compiler_adapter_factory.hpp"
 #include "intel_npu/common/device_helpers.hpp"
@@ -573,6 +576,24 @@ std::shared_ptr<ov::ICompiledModel> Plugin::import_model(std::istream& stream, c
                         "import_model(tensor) API instead.");
     }
 
+#ifdef ENABLE_INTEL_NPU_DSL
+    {
+        // a DSL contract blob (dsl/contract_blob.hpp): the graph is served by the kernels of a DSL package
+        char head[dsl::contract_magic_size] = {};
+        const auto start = stream.tellg();
+        stream.read(head, sizeof(head));
+        const bool contract =
+            stream.gcount() == static_cast<std::streamsize>(sizeof(head)) && dsl::is_contract_blob(head, sizeof(head));
+        stream.clear();
+        stream.seekg(start);
+        if (contract) {
+            std::vector<char> blob{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+            _logger.debug("Importing a DSL contract blob");
+            return dsl::ContractCompiledModel::try_import(blob.data(), blob.size(), shared_from_this(), properties);
+        }
+    }
+#endif
+
     auto localProperties = properties;
     // NPUW properties from localProperties will be erased if import_model_npuw returns nullptr
     if (auto compiledModel = import_model_npuw(stream, localProperties, shared_from_this())) {
@@ -596,6 +617,17 @@ std::shared_ptr<ov::ICompiledModel> Plugin::import_model(const ov::Tensor& compi
     update_global_properties(properties);
 
     _logger.debug("Importing a compiled model from the given tensor");
+
+#ifdef ENABLE_INTEL_NPU_DSL
+    // a DSL contract blob (dsl/contract_blob.hpp): the graph is served by the kernels of a DSL package
+    if (auto compiledModel = dsl::ContractCompiledModel::try_import(static_cast<const char*>(compiledBlob.data()),
+                                                                    compiledBlob.get_byte_size(),
+                                                                    shared_from_this(),
+                                                                    properties)) {
+        _logger.debug("Imported a DSL contract blob");
+        return compiledModel;
+    }
+#endif
 
     // Need to create intermediate istream for NPUW
     ov::SharedStreamBuffer buffer{compiledBlob.data(), compiledBlob.get_byte_size()};

@@ -20,19 +20,24 @@
 if(ENABLE_INTEL_NPU_DSL)
     message(STATUS "Resolving the prebuilt DSL model runner library...")
 
-    set(NPU_DSL_RUNNER_API_VERSION 7)
+    set(NPU_DSL_RUNNER_API_VERSION 8)
     set(NPU_DSL_COMMIT_SHA 2d9aebcf)
     set(NPU_DSL_WINDOWS_CHECKSUM a1c4b419ab82e35538c0c3bd14e7cb7341211979bcc3ac7075e2f55a28349604)
 
-    if(NOT WIN32)
-        message(FATAL_ERROR "ENABLE_INTEL_NPU_DSL: there is no prebuilt DSL model runner library for this OS yet (Windows only).")
-    endif()
-    set(NPU_DSL_LIB_NAME "npudsl.dll")
-    set(NPU_DSL_ARCHIVE_NAME "npudsl_runner_windows-${NPU_DSL_RUNNER_API_VERSION}-${NPU_DSL_COMMIT_SHA}.zip")
-    set(NPU_DSL_CHECKSUM "${NPU_DSL_WINDOWS_CHECKSUM}")
-
     if(DEFINED ENV{NPU_DSL_ROOT} AND NOT "$ENV{NPU_DSL_ROOT}" STREQUAL "")
         set(NPU_DSL_ROOT "$ENV{NPU_DSL_ROOT}")
+    endif()
+
+    if(WIN32)
+        set(NPU_DSL_LIB_NAME "npudsl.dll")
+        set(NPU_DSL_ARCHIVE_NAME "npudsl_runner_windows-${NPU_DSL_RUNNER_API_VERSION}-${NPU_DSL_COMMIT_SHA}.zip")
+        set(NPU_DSL_CHECKSUM "${NPU_DSL_WINDOWS_CHECKSUM}")
+    elseif(NPU_DSL_ROOT)
+        # Linux: an extracted archive of package_npudsl_prebuilt.py only (no pinned download yet)
+        set(NPU_DSL_LIB_NAME "libnpudsl.so")
+    else()
+        message(FATAL_ERROR "ENABLE_INTEL_NPU_DSL: there is no prebuilt DSL model runner library to download for this OS (Windows only); "
+                            "set NPU_DSL_ROOT to an extracted archive of eng/model_runner/tools/package_npudsl_prebuilt.py.")
     endif()
 
     if(NOT NPU_DSL_ROOT)
