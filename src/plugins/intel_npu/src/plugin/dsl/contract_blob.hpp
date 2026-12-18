@@ -31,6 +31,9 @@ namespace intel_npu::dsl {
 //   kv_heads <NK>  head_dim <D>  (one key per line)
 //   ring <R> <M>                 a sliding layer's cache: position p in slot p % R, slots < M mirrored at R + slot
 //   window <W>  max_tokens <T>  max_seq <P>
+//   host_ring <L>                optional: the host keeps position p of a sliding layer in slot p % L of its buffers
+//   (what a
+//                                resync reads; without it a call the kernels hold no session for is refused)
 //   in|out <element type> <d0,d1,...> <friendly name> <name;name;...|->     (names and friendly names %-escape space,
 //   ';' and '%') end
 constexpr char contract_magic[] = "NPUDSLOV\n";
@@ -51,6 +54,7 @@ struct ContractDesc {
     std::uint32_t seq = 0, hidden = 0, kvLayers = 0, kvHeads = 0, headDim = 0;
     std::vector<int> layerTypes;
     std::uint32_t ringSlots = 0, ringMirror = 0, window = 0, maxTokens = 0, maxSeq = 0;
+    std::uint32_t hostRing = 0;
     std::vector<ContractPort> inputs, outputs;
 };
 

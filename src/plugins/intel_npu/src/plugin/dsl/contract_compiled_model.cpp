@@ -103,6 +103,20 @@ ContractCompiledModel::ContractCompiledModel(std::shared_ptr<ov::Model> model,
       m_model(std::move(model)),
       m_desc(std::move(desc)),
       m_blob(std::move(blob)) {
+    // an input the kernels do not take (a LoRA adapter's lora_embedding*, ...) is refused: they would run without it
+    if (m_desc.role != "keeper") {
+        for (const auto& p : m_desc.inputs) {
+            const bool known = std::any_of(p.names.begin(), p.names.end(), [](const std::string& n) {
+                return n == "embeddings" || n == "position_ids" || n == "attention_mask_global" ||
+                       n == "attention_mask_local" || n.rfind("past_key_values.", 0) == 0;
+            });
+            OPENVINO_ASSERT(known,
+                            "DSL contract: unsupported input ",
+                            p.friendlyName,
+                            " (the DSL kernels take embeddings, position_ids, the attention masks and past_key_values; "
+                            "LoRA adapters are not supported)");
+        }
+    }
     const auto core = plugin->get_core();
     OPENVINO_ASSERT(core, "DSL contract: the plugin has no core (it must be loaded by an ov::Core)");
     const auto package = resolve_package(m_desc, text_property(properties, ov::weights_path.name()));
@@ -207,7 +221,6 @@ void ContractInferRequest::infer() {
     const auto pos = input("position_ids");
     const auto maskLocal = input("attention_mask_local");
     const auto pastKey0 = input("past_key_values.0.key");
-    const auto pastFull = input("past_key_values." + std::to_string(g.firstFull) + ".key");
     OPENVINO_ASSERT(
         emb && pos && maskLocal && pastKey0,
         "DSL contract: the graph lacks embeddings, position_ids, attention_mask_local or past_key_values.0.key");
@@ -272,17 +285,33 @@ void ContractInferRequest::infer() {
         }
     }
 
-    std::lock_guard<std::mutex> lock(engine.mutex());
-    KeyView fk;
-    if (pastFull && pastFull->get_element_type() == ov::element::f16) {
-        const auto& sh = pastFull->get_shape();
-        const auto st = pastFull->get_strides();
-        fk.data = static_cast<const std::uint8_t*>(pastFull->data());
-        fk.positions = sh[2];
-        fk.headStride = st[1];
-        fk.posStride = st[2];
+    // the host's KV (f16 views, ROIs allowed): the first full layer's K is checked, every layer's read on a resync
+    HostKv host;
+    host.ring = desc.hostRing;
+    host.k.resize(g.kvLayers);
+    host.v.resize(g.kvLayers);
+    auto view = [&](const std::string& name, KeyView& kv) {
+        const auto t = input(name);
+        if (!t || t->get_element_type() != ov::element::f16) {
+            return;
+        }
+        const auto& sh = t->get_shape();
+        const auto st = t->get_strides();
+        OPENVINO_ASSERT(sh.size() == 4 && sh[1] == g.kvHeads && sh[3] == g.headDim && st[3] == 2,
+                        "DSL contract: ",
+                        name,
+                        " must be [1, NK, T, D] with dense rows");
+        kv.data = static_cast<const std::uint8_t*>(t->data());
+        kv.positions = sh[2];
+        kv.headStride = st[1];
+        kv.posStride = st[2];
+    };
+    for (std::uint32_t i = 0; i < g.kvLayers; ++i) {
+        view("past_key_values." + std::to_string(i) + ".key", host.k[i]);
+        view("past_key_values." + std::to_string(i) + ".value", host.v[i]);
     }
-    auto& s = engine.resolve(pastKey0->data(), static_cast<std::uint32_t>(pos0), fk.data ? &fk : nullptr);
+    std::lock_guard<std::mutex> lock(engine.mutex());
+    auto& s = engine.resolve(pastKey0->data(), static_cast<std::uint32_t>(pos0), host);
     const auto p0 = static_cast<std::uint32_t>(pos0);
     const auto nn = static_cast<std::uint32_t>(n);
 

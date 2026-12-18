@@ -127,6 +127,8 @@ ContractDesc parse_contract(const char* data, std::size_t size) {
                 d.maxTokens = u32(key, value);
             } else if (key == "max_seq") {
                 d.maxSeq = u32(key, value);
+            } else if (key == "host_ring") {
+                d.hostRing = u32(key, value);
             }  // an unknown key is a later version's: ignored
         }
     }
